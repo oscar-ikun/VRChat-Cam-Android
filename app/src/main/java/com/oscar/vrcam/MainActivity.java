@@ -470,6 +470,7 @@ public class MainActivity extends Activity implements HudView.Listener, Lifecycl
     private void doCapture() {
         capturing = true;
         play(shutterId);
+        hud.flashViewfinder();
         final boolean mirror = CamState.lensFacing == 1;
         handler.postDelayed(() -> {
             if (engine != null) {

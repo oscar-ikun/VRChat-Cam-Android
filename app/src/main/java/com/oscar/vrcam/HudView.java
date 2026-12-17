@@ -166,6 +166,9 @@ class HudView extends View {
     private final RectF focalReset = new RectF();
 
     private float bezelRadius;
+    private float flashAmt;          // 0..1, white blink inside the finder
+    private long flashAt;
+    private static final long FLASH_MS = 240L;
     private boolean landscape = true;
     private float tileH;
 
@@ -483,6 +486,37 @@ class HudView extends View {
         drawChevron(canvas);
         drawFocusRing(canvas);
         drawCountdown(canvas);
+        drawFlash(canvas);
+    }
+
+    /** White blink inside the finder, fired the moment the shutter goes off. */
+    void flashViewfinder() {
+        flashAt = android.os.SystemClock.uptimeMillis();
+        flashAmt = 1f;
+        postInvalidateOnAnimation();
+    }
+
+    private void drawFlash(Canvas canvas) {
+        if (flashAmt <= 0f) {
+            return;
+        }
+        float t = (android.os.SystemClock.uptimeMillis() - flashAt) / (float) FLASH_MS;
+        if (t >= 1f) {
+            flashAmt = 0f;
+            return;
+        }
+        // full white on the first frames, then a fast falloff like a real flash
+        float a = 1f - t;
+        float alpha = Math.min(1f, a * a * 1.6f);
+        float inset = dp(2.2f);
+        RectF in = new RectF(frame.left + inset, frame.top + inset,
+                frame.right - inset, frame.bottom - inset);
+        pFill.setStyle(Paint.Style.FILL);
+        pFill.setColor(Color.WHITE);
+        pFill.setAlpha(Math.round(255 * alpha));
+        canvas.drawRoundRect(in, bezelRadius - inset, bezelRadius - inset, pFill);
+        pFill.setAlpha(255);
+        postInvalidateOnAnimation();
     }
 
     private void drawBezel(Canvas canvas) {
