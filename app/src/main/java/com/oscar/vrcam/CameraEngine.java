@@ -137,18 +137,6 @@ class CameraEngine {
                         return;
                     }
                     gripRotation = r;
-                    main.post(() -> {
-                        try {
-                            if (preview != null) {
-                                preview.setTargetRotation(r);
-                            }
-                            if (finderPreview != null) {
-                                finderPreview.setTargetRotation(r);
-                            }
-                        } catch (Throwable t) {
-                            android.util.Log.w("VRCamRot", "preview rotation: " + t);
-                        }
-                    });
                 }
             };
             tilt.enable();
@@ -195,8 +183,7 @@ class CameraEngine {
     }
 
     private Preview buildPreview() {
-        Preview.Builder pb = new Preview.Builder().setResolutionSelector(selector())
-                .setTargetRotation(gripRotation);
+        Preview.Builder pb = new Preview.Builder().setResolutionSelector(selector());
         try {
             Camera2Interop.Extender ex = new Camera2Interop.Extender<>(pb);
             // Automatic AF is left to CameraX so startFocusAndMetering() can
