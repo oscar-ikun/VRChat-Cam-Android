@@ -100,6 +100,11 @@ class CameraEngine {
     private float lastPushedDiopters = Float.NaN;
     private boolean focusPushScheduled;
     private float pendingDiopters = Float.NaN;
+    // physical grip, not display rotation: the activity is locked to landscape,
+    // so the window never turns with the phone and Display.getRotation() stays
+    // put whatever way the user holds it
+    private android.view.OrientationEventListener tilt;
+    private volatile int gripRotation = android.view.Surface.ROTATION_0;
 
     CameraEngine(Context ctx, LifecycleOwner owner, PreviewView background, PreviewView finder,
                  Callback cb) {
@@ -111,6 +116,43 @@ class CameraEngine {
     }
 
     void start() {
+        if (tilt == null) {
+            tilt = new android.view.OrientationEventListener(ctx) {
+                @Override
+                public void onOrientationChanged(int deg) {
+                    if (deg == ORIENTATION_UNKNOWN) {
+                        return;
+                    }
+                    int r;
+                    if (deg >= 315 || deg < 45) {
+                        r = android.view.Surface.ROTATION_0;
+                    } else if (deg < 135) {
+                        r = android.view.Surface.ROTATION_90;
+                    } else if (deg < 225) {
+                        r = android.view.Surface.ROTATION_180;
+                    } else {
+                        r = android.view.Surface.ROTATION_270;
+                    }
+                    if (r == gripRotation) {
+                        return;
+                    }
+                    gripRotation = r;
+                    main.post(() -> {
+                        try {
+                            if (preview != null) {
+                                preview.setTargetRotation(r);
+                            }
+                            if (finderPreview != null) {
+                                finderPreview.setTargetRotation(r);
+                            }
+                        } catch (Throwable t) {
+                            android.util.Log.w("VRCamRot", "preview rotation: " + t);
+                        }
+                    });
+                }
+            };
+            tilt.enable();
+        }
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(ctx);
         future.addListener(() -> {
             try {
@@ -153,7 +195,8 @@ class CameraEngine {
     }
 
     private Preview buildPreview() {
-        Preview.Builder pb = new Preview.Builder().setResolutionSelector(selector());
+        Preview.Builder pb = new Preview.Builder().setResolutionSelector(selector())
+                .setTargetRotation(gripRotation);
         try {
             Camera2Interop.Extender ex = new Camera2Interop.Extender<>(pb);
             // Automatic AF is left to CameraX so startFocusAndMetering() can
@@ -603,6 +646,18 @@ class CameraEngine {
         }
 
         boolean plain = CamState.filterIdx == 0 && CamState.lutIdx < 0 && !mirror && !ShotMeta.frame;
+        // the window is locked to landscape, so the display rotation never
+        // changes no matter how the phone is held; use the physical grip from
+        // the orientation sensor instead, or a 180° flip keeps coming out of
+        // the camera with the bind-time orientation
+        int dispRot = gripRotation;
+        try {
+            capture.setTargetRotation(dispRot);
+        } catch (Throwable t) {
+            android.util.Log.w("VRCamRot", "setTargetRotation failed: " + t);
+        }
+        android.util.Log.i("VRCamRot", "capture gripRotation=" + dispRot
+                + " displayRotation=" + displayRotation());
         capture.takePicture(io, new ImageCapture.OnImageCapturedCallback() {
             @Override
             public void onCaptureSuccess(@NonNull ImageProxy proxy) {
@@ -688,8 +743,7 @@ class CameraEngine {
         });
     }
 
-    /** Target picture size for the 8K / 16K presets, null for the normal ones. */
-    private int[] presetTarget() {
+    /** Target picture size for the 8K / 16K presets, null for the normal ones. */    private int[] presetTarget() {
         if (CamState.captureRes < 4) {
             return null;
         }
@@ -708,6 +762,22 @@ class CameraEngine {
             android.util.Log.w("VRCamUpscale", "scale " + w + "x" + h + " failed: " + t);
             return b;
         }
+    }
+
+    /** Current display rotation, falling back to 0 when the window is gone. */
+    private int displayRotation() {
+        try {
+            android.view.WindowManager wm =
+                    (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null) {
+                android.view.Display d = wm.getDefaultDisplay();
+                if (d != null) {
+                    return d.getRotation();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return android.view.Surface.ROTATION_0;
     }
 
     private void publish(Uri uri) {
