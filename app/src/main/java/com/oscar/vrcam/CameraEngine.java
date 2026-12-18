@@ -105,6 +105,7 @@ class CameraEngine {
     // put whatever way the user holds it
     private android.view.OrientationEventListener tilt;
     private volatile int gripRotation = android.view.Surface.ROTATION_0;
+    private volatile int gripDeg = -1;
 
     CameraEngine(Context ctx, LifecycleOwner owner, PreviewView background, PreviewView finder,
                  Callback cb) {
@@ -124,15 +125,20 @@ class CameraEngine {
                         return;
                     }
                     int r;
+                    // OrientationEventListener reports the device's clockwise
+                    // tilt away from its natural (portrait) orientation, while
+                    // Surface.ROTATION_90 means the content is turned the other
+                    // way, so the two landscape quadrants swap
                     if (deg >= 315 || deg < 45) {
                         r = android.view.Surface.ROTATION_0;
                     } else if (deg < 135) {
-                        r = android.view.Surface.ROTATION_90;
+                        r = android.view.Surface.ROTATION_270;
                     } else if (deg < 225) {
                         r = android.view.Surface.ROTATION_180;
                     } else {
-                        r = android.view.Surface.ROTATION_270;
+                        r = android.view.Surface.ROTATION_90;
                     }
+                    gripDeg = deg;
                     if (r == gripRotation) {
                         return;
                     }
@@ -643,7 +649,7 @@ class CameraEngine {
         } catch (Throwable t) {
             android.util.Log.w("VRCamRot", "setTargetRotation failed: " + t);
         }
-        android.util.Log.i("VRCamRot", "capture gripRotation=" + dispRot
+        android.util.Log.i("VRCamRot", "capture gripRotation=" + dispRot + " deg=" + gripDeg
                 + " displayRotation=" + displayRotation());
         capture.takePicture(io, new ImageCapture.OnImageCapturedCallback() {
             @Override
